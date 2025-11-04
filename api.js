@@ -18,29 +18,42 @@ app.get("/", (req, res) => {
 });
 
 // fő végpont, amit Roblox hív
-app.post("/movevoice", async (req, res) => {
+app.post('/movevoice', async (req, res) => {
   const { username, channel, secret } = req.body;
-
-  // titkos jelszó ellenőrzés
-  if (secret !== API_SECRET) {
-    console.warn("🚫 Hibás titkos kulcs próbálkozás!");
-    return res.status(401).json({ error: "Unauthorized" });
-  }
+  if (secret !== API_SECRET) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
-    // továbbküldés a Bisecten futó Discord botnak
-    const response = await fetch(DISCORD_BOT_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, channel, secret }),
-    });
+    const guild = client.guilds.cache.get('1433170847496933488'); // szerver ID
+    if (!guild) return res.status(404).json({ error: 'Szerver nem található.' });
 
-    const text = await response.text();
-    console.log(`📨 Kérés továbbítva: ${username} → ${channel}`);
-    res.send(text);
+    // 🔍 Felhasználó keresése: nickname (server profile név), displayName, username
+    const member = guild.members.cache.find(m =>
+      (m.nickname && m.nickname.toLowerCase() === username.toLowerCase()) || // <-- itt keresünk nickname alapján
+      m.displayName.toLowerCase() === username.toLowerCase() ||
+      m.user.username.toLowerCase() === username.toLowerCase()
+    );
+
+    const targetChannel = guild.channels.cache.find(c =>
+      c.name.toLowerCase().replace(/\s+/g, '') === channel.toLowerCase().replace(/\s+/g, '') &&
+      c.type === 2
+    );
+
+    if (!member) {
+      console.log(`❌ ${username} nem található a Discordon.`);
+      return res.status(404).json({ error: 'Felhasználó nem található a Discordon.' });
+    }
+    if (!targetChannel) {
+      console.log(`❌ ${channel} voice csatorna nem található.`);
+      return res.status(404).json({ error: 'Voice csatorna nem található.' });
+    }
+
+    await member.voice.setChannel(targetChannel);
+    console.log(`🔊 ${username} áthelyezve ide: ${channel}`);
+    return res.json({ success: true, message: `${username} áthelyezve ${channel}-ba.` });
+
   } catch (err) {
-    console.error("❌ Hiba a Bisect API hívásnál:", err);
-    res.status(500).json({ error: "Szerver hiba a továbbításkor." });
+    console.error('❌ Hiba a voice áthelyezés során:', err);
+    return res.status(500).json({ error: 'Szerver hiba.' });
   }
 });
 
